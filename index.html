@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MATH BATTLE by GAZA</title>
+<style>
+:root{--navy:#081b35;--gold:#d8ad50;--ink:#15243a;--muted:#68778c;--paper:#f4f7fb}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);font-family:Inter,Arial,sans-serif;color:var(--ink)}
+header{background:var(--navy);color:white;padding:22px 18px;text-align:center;border-bottom:4px solid var(--gold)}
+.brand{font-weight:900;letter-spacing:1.5px;font-size:23px}.brand span{color:var(--gold)}header p{margin:7px 0 0;color:#c8d2df;font-size:13px}
+main{max-width:760px;margin:26px auto;padding:0 15px}.panel{background:white;border:1px solid #e3e9f1;border-radius:18px;padding:22px;box-shadow:0 8px 28px #10284a0c;margin-bottom:16px}
+h1{font-size:24px;margin:0 0 8px}h2{font-size:18px;margin:0 0 14px}.muted{color:var(--muted);font-size:14px;line-height:1.5}
+label{display:block;font-size:13px;font-weight:700;margin:13px 0 6px}input{width:100%;padding:13px;border:1px solid #d5deea;border-radius:10px;font-size:16px}
+button{border:0;border-radius:11px;padding:13px 16px;font-size:15px;font-weight:800;cursor:pointer;background:var(--navy);color:white;width:100%;margin-top:12px}
+button.gold{background:var(--gold);color:#17263a}button.light{background:#edf2f8;color:var(--navy)}button:disabled{opacity:.45;cursor:not-allowed}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.hidden{display:none!important}.pill{display:inline-block;background:#f5edda;color:#72551a;padding:6px 10px;border-radius:30px;font-size:12px;font-weight:800}
+.players{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.player{background:#eef3f8;padding:8px 11px;border-radius:9px;font-size:13px}
+.option{background:#f2f5f9;color:var(--ink);text-align:left;border:1px solid #e0e7f0}.option:focus,.option:hover{outline:2px solid var(--gold)}
+.row{display:flex;justify-content:space-between;gap:10px;align-items:center}.score{font-size:25px;font-weight:900;color:var(--navy)}
+footer{text-align:center;color:#8290a3;font-size:12px;padding:20px}
+@media(max-width:520px){.grid{grid-template-columns:1fr}.panel{padding:18px}}
+</style>
+</head>
+<body>
+<header><div class="brand">MATH <span>BATTLE</span></div><p>BY GAZA · THINK FAST. LEARN TOGETHER.</p></header>
+<main>
+<section id="home" class="panel">
+<h1>Welcome to the battle.</h1><p class="muted">Create a room, invite your classmates with a link, and compete in a live mathematics challenge.</p>
+<div class="grid">
+<div><label>Your nickname</label><input id="hostName" maxlength="24" value="Gaza"></div>
+<div><label>Group name</label><input id="groupName" maxlength="40" value="S.5 Mathematics Group"></div>
+</div>
+<label>Quiz topic</label><input id="topic" maxlength="50" value="Mixed Mathematics">
+<button class="gold" id="createBtn">CREATE A BATTLE ROOM</button>
+<hr style="border:0;border-top:1px solid #edf0f4;margin:22px 0">
+<h2>Join a battle</h2><label>Your nickname</label><input id="joinName" maxlength="24" placeholder="Enter your nickname">
+<label>Room code</label><input id="roomCode" maxlength="6" placeholder="e.g. A1B2C3" style="text-transform:uppercase">
+<button class="light" id="joinBtn">JOIN ROOM</button>
+<p id="homeError" class="muted"></p>
+</section>
+
+<section id="room" class="panel hidden">
+<div class="row"><div><span class="pill" id="status">WAITING FOR PLAYERS</span><h1 id="roomTitle" style="margin-top:10px">Math Battle</h1></div><div class="score" id="count">0</div></div>
+<p class="muted">Participants</p><div class="players" id="players"></div>
+<div id="inviteArea"><label>Share this invitation link</label><input id="inviteLink" readonly><button class="gold" id="copyBtn">COPY INVITATION LINK</button><p class="muted">Send this link to your group. Everyone who joins will appear here.</p></div>
+<button id="startBtn" class="hidden">START THE BATTLE</button>
+<div id="quizArea" class="hidden"><p class="muted" id="questionNo"></p><h2 id="questionText"></h2><div id="options"></div><p class="muted" id="answerStatus"></p></div>
+<div id="finished" class="hidden"><h2>Battle complete!</h2><div id="finalScores"></div><button class="light" onclick="location.href=location.pathname">BACK HOME</button></div>
+</section>
+</main>
+<footer>© MATH BATTLE BY GAZA · A place to practise, compete and improve.</footer>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const socket=io();let currentCode=null,isHost=false,answered=false;
+const $=id=>document.getElementById(id);
+function showRoom(){ $('home').classList.add('hidden');$('room').classList.remove('hidden'); }
+function showError(msg){$('homeError').textContent=msg||''}
+function render(room){
+ $('roomTitle').textContent=room.group+' · '+room.topic;
+ $('count').textContent=room.players.length+' players';
+ $('players').innerHTML=room.players.map(p=>'<span class="player">'+escapeHtml(p.name)+' · '+p.score+' pts'+(p.answered?' ✓':'')+'</span>').join('');
+ $('status').textContent=room.status.toUpperCase();
+ $('inviteArea').classList.toggle('hidden',room.status!=='waiting');
+ $('startBtn').classList.toggle('hidden',!isHost||room.status!=='waiting');
+ $('quizArea').classList.toggle('hidden',room.status!=='playing');
+ $('finished').classList.toggle('hidden',room.status!=='finished');
+ if(room.status==='playing'&&room.question){
+   $('questionNo').textContent='QUESTION '+room.question.number+' OF '+room.question.total+' · 30 SECONDS';
+   $('questionText').textContent=room.question.q;
+   $('options').innerHTML='';
+   room.question.options.forEach((opt,i)=>{const b=document.createElement('button');b.className='option';b.textContent=String.fromCharCode(65+i)+'. '+opt;b.disabled=answered;b.onclick=()=>submitAnswer(i);$('options').appendChild(b)});
+   $('answerStatus').textContent=answered?'Answer submitted. Waiting for the next question.':'Choose your answer.';
+ }
+ if(room.status==='finished'){
+   $('finalScores').innerHTML=[...room.players].sort((a,b)=>b.score-a.score).map((p,i)=>'<p>'+(i+1)+'. '+escapeHtml(p.name)+' — <b>'+p.score+' points</b></p>').join('');
+ }
+}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function setInvite(code){$('inviteLink').value=location.origin+location.pathname+'?room='+code;}
+function joinRoom(code,name){
+ socket.emit('room:join',{code,name},res=>{
+  if(!res.ok){showError(res.error);return}
+  currentCode=code.toUpperCase();isHost=res.isHost;answered=false;showRoom();setInvite(currentCode);render(res.room);
+ });
+}
+$('createBtn').onclick=()=>socket.emit('room:create',{name:$('hostName').value,group:$('groupName').value,topic:$('topic').value},res=>{
+ if(!res.ok)return;currentCode=res.code;isHost=true;showRoom();setInvite(currentCode);
+ // Host joins as a participant too.
+ joinRoom(currentCode,$('hostName').value);
+});
+$('joinBtn').onclick=()=>{showError('');joinRoom($('roomCode').value.trim(),$('joinName').value.trim())};
+$('copyBtn').onclick=async()=>{try{await navigator.clipboard.writeText($('inviteLink').value);$('copyBtn').textContent='LINK COPIED';}catch(e){$('inviteLink').select();document.execCommand('copy');$('copyBtn').textContent='LINK COPIED';}};
+$('startBtn').onclick=()=>socket.emit('battle:start',{code:currentCode},res=>{if(!res?.ok)alert(res?.error||'Could not start the battle.')});
+function submitAnswer(choice){if(answered)return;answered=true;socket.emit('answer:submit',{code:currentCode,choice},()=>{});$('answerStatus').textContent='Answer submitted. Waiting for the next question.';[...$('options').children].forEach(b=>b.disabled=true);}
+socket.on('room:update',room=>{if(room.code===currentCode){if(room.status==='playing'&&room.questionIndex!==window.lastQuestion){answered=false;window.lastQuestion=room.questionIndex;}render(room);}});
+const params=new URLSearchParams(location.search);if(params.get('room')){$('roomCode').value=params.get('room');$('joinName').focus();}
+</script>
+</body></html>
